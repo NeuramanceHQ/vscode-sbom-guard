@@ -1,0 +1,137 @@
+{
+  "name": "neuramance-sbom-guard",
+  "displayName": "Neuramance SBOM Guard — Local CVE, SPDX & CycloneDX 1.5 (Zero Login)",
+  "description": "Zero-login, zero-dependency local CVE (OSV.dev), SPDX license, and CycloneDX 1.5 SBOM guard for package-lock.json, package.json, Cargo.lock, requirements.txt, and go.mod, powered by a bundled 0-import Wasm64 Idris 2 formal proof kernel.",
+  "version": "1.0.0",
+  "publisher": "neuramance",
+  "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://verify.neuramance.com/#pricing",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/NeuramanceHQ/sbom-cve-policy-action"
+  },
+  "bugs": {
+    "url": "https://github.com/NeuramanceHQ/sbom-cve-policy-action/issues"
+  },
+  "engines": {
+    "vscode": "^1.96.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
+  "keywords": [
+    "sbom",
+    "cyclonedx",
+    "cve",
+    "osv",
+    "spdx",
+    "license",
+    "security",
+    "vulnerability",
+    "supply-chain",
+    "wasm64",
+    "idris2",
+    "formal-verification"
+  ],
+  "activationEvents": [
+    "workspaceContains:**/package-lock.json",
+    "workspaceContains:**/package.json",
+    "workspaceContains:**/Cargo.lock",
+    "workspaceContains:**/requirements.txt",
+    "workspaceContains:**/go.mod",
+    "onCommand:neuramanceSbom.scanActiveFile",
+    "onCommand:neuramanceSbom.scanWorkspace",
+    "onCommand:neuramanceSbom.exportSbom",
+    "onCommand:neuramanceSbom.openUpgrade"
+  ],
+  "main": "./src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "neuramanceSbom.scanActiveFile",
+        "title": "Neuramance SBOM: Scan Active Manifest (Wasm64 + OSV)"
+      },
+      {
+        "command": "neuramanceSbom.scanWorkspace",
+        "title": "Neuramance SBOM: Scan Workspace Dependencies & Licenses"
+      },
+      {
+        "command": "neuramanceSbom.exportSbom",
+        "title": "Neuramance SBOM: Export CycloneDX 1.5 SBOM & SHA-256 Receipt"
+      },
+      {
+        "command": "neuramanceSbom.openUpgrade",
+        "title": "Neuramance SBOM: Open Compliance Pass ($19) & Pro Plans"
+      }
+    ],
+    "configuration": {
+      "title": "Neuramance SBOM Guard",
+      "properties": {
+        "neuramanceSbom.autoScanOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically refresh inline CVE and SPDX diagnostics when saving supported lockfiles or manifests."
+        },
+        "neuramanceSbom.offlineMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Skip live OSV.dev CVE queries and run 100% offline Wasm64 SPDX license and pinning policy checks."
+        },
+        "neuramanceSbom.deniedLicenses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "AGPL-3.0",
+            "GPL-3.0",
+            "SSPL-1.0"
+          ],
+          "description": "SPDX license identifiers or expressions flagged as policy violations."
+        },
+        "neuramanceSbom.maxCritical": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Maximum allowed Critical OSV CVEs before the formal Wasm64 policy kernel returns FAIL."
+        },
+        "neuramanceSbom.maxHigh": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Maximum allowed High OSV CVEs before the formal Wasm64 policy kernel returns FAIL."
+        },
+        "neuramanceSbom.maxDeniedLicenses": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0,
+          "description": "Maximum allowed denied SPDX licenses before the formal Wasm64 policy kernel returns FAIL."
+        },
+        "neuramanceSbom.maxUnpinned": {
+          "type": "integer",
+          "default": 1000,
+          "minimum": 0,
+          "description": "Maximum allowed unpinned dependency ranges before the formal Wasm64 policy kernel returns FAIL."
+        },
+        "neuramanceSbom.timeoutMs": {
+          "type": "integer",
+          "default": 10000,
+          "minimum": 1000,
+          "maximum": 60000,
+          "description": "HTTP timeout in milliseconds for OSV.dev batch and vulnerability lookups."
+        },
+        "neuramanceSbom.upgradeUrl": {
+          "type": "string",
+          "default": "https://buy.stripe.com/fZueVcgVJ0R78ms6SIeUU0h",
+          "description": "Checkout URL for Neuramance Verify Instant Compliance Pass ($19) or Pro/Team plans."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test test/test_extension.mjs",
+    "package": "python3 scripts/build_vsix.py"
+  }
+}

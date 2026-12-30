@@ -85,7 +85,7 @@ function buildCycloneDxSbom(dependencies, timestampUtc) {
         {
           vendor: "Neuramance, LLC",
           name: "neuramance-sbom-guard",
-          version: "1.0.0"
+          version: "1.1.0"
         }
       ]
     },

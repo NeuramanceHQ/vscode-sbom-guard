@@ -12,6 +12,12 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 const { EXPECTED_KERNEL_SHA256, loadSbomPolicyKernel } = require(path.join(ROOT, "src", "wasm_kernel.js"));
+const {
+  ENTITLEMENT_KERNEL_SHA256,
+  EntitlementWasmKernel,
+  createOfflineLicenseToken,
+  evaluateProAccess
+} = require(path.join(ROOT, "src", "entitlement.js"));
 const { parseManifestText, scanWorkspaceDependencies } = require(path.join(ROOT, "src", "parsers.js"));
 const { USER_AGENT, classifySeverity, createOsvClient } = require(path.join(ROOT, "src", "osv.js"));
 const { DEFAULT_UPGRADE_URL, buildCycloneDxSbom, canonicalReceipt } = require(path.join(ROOT, "src", "sbom.js"));
@@ -240,7 +246,7 @@ async function withLoopbackServer(handler, fn) {
 describe("Bundled Wasm64 SBOM Policy Kernel", () => {
   test("verifies SHA-256, 0 imports, policy verdicts, score math, and 0 memory growth", () => {
     const kernel = loadSbomPolicyKernel();
-    assert.equal(kernel.meta.bytes, 21576);
+    assert.equal(kernel.meta.bytes, 21577);
     assert.equal(kernel.meta.imports, 0);
     assert.equal(kernel.meta.sha256, EXPECTED_KERNEL_SHA256);
     assert.ok(kernel.meta.idrcSectionBytes > 0);
@@ -579,7 +585,7 @@ describe("VS Code Extension Controller, Live Squiggles & CycloneDX 1.5 Export", 
             osvVulnUrlBase: `${baseUrl}/v1/vulns`
           });
 
-          assert.equal(vscodeMock.registered.size, 4);
+          assert.equal(vscodeMock.registered.size, 6);
           assert.equal(vscodeMock.statusBarItem.shown, true);
 
           const report = await vscodeMock.registered.get(COMMAND_IDS.scanWorkspace)();
@@ -652,6 +658,44 @@ describe("VS Code Extension Controller, Live Squiggles & CycloneDX 1.5 Export", 
 });
 
 describe("Hygiene & Deterministic VSIX OPC Archive Integrity", () => {
+  test("Pro SARIF 2.1.0, signed Markdown audit, and CI gate workflow enforce offline Wasm64 entitlement", async () => {
+    const entKernel = new EntitlementWasmKernel();
+    assert.equal(entKernel.importCount, 0);
+    assert.equal(entKernel.sha256, ENTITLEMENT_KERNEL_SHA256);
+    const now = 1800000000;
+    const validTok = createOfflineLicenseToken({ svc: 0, tier: 2, exp: now + 86400, rev: 0, sub: "sbom-pro" });
+    assert.equal(evaluateProAccess(validTok, { serviceCode: 1, nowEpoch: now, kernel: entKernel }).active, true);
+    const expiredTok = createOfflineLicenseToken({ svc: 1, tier: 2, exp: now - 5, rev: 0, sub: "exp" });
+    assert.equal(evaluateProAccess(expiredTok, { serviceCode: 1, nowEpoch: now, kernel: entKernel }).active, false);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sbom-pro-"));
+    try {
+      fs.writeFileSync(path.join(tmpDir, "requirements.txt"), "requests==2.31.0\nflask>=2.0\n");
+      const freeMock = createMockVscode({ config: { offlineMode: true }, workspaceDir: tmpDir });
+      activateWithApi({ subscriptions: [] }, freeMock);
+      const gated = await freeMock.registered.get(COMMAND_IDS.exportProAuditSuite)();
+      assert.equal(gated.gated, true);
+      assert.equal(freeMock.openedUrls[0], DEFAULT_UPGRADE_URL);
+
+      const proMock = createMockVscode({
+        config: { offlineMode: true, licenseKey: "nv_live_sbomProLicense123456789" },
+        workspaceDir: tmpDir
+      });
+      activateWithApi({ subscriptions: [] }, proMock);
+      const suite = await proMock.registered.get(COMMAND_IDS.exportProAuditSuite)({
+        timestampUtc: "2026-12-30T23:00:00.000Z"
+      });
+      assert.ok(fs.existsSync(suite.sarifPath));
+      assert.ok(fs.existsSync(suite.reportPath));
+      assert.ok(fs.existsSync(suite.workflowPath));
+      assert.equal(suite.sarif.version, "2.1.0");
+      assert.equal(suite.sarif.runs[0].properties.entitlementKernelSha256, ENTITLEMENT_KERNEL_SHA256);
+      assert.match(fs.readFileSync(suite.workflowPath, "utf8"), /sbom-cve-policy-action@v1/);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   test("zero npm dependencies, zero comments/docstrings, zero secrets or company strings", () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
     assert.equal(pkg.dependencies, undefined);
@@ -663,6 +707,8 @@ describe("Hygiene & Deterministic VSIX OPC Archive Integrity", () => {
 
     const jsFiles = [
       path.join(ROOT, "src", "wasm_kernel.js"),
+      path.join(ROOT, "src", "entitlement.js"),
+      path.join(ROOT, "src", "pro_reports.js"),
       path.join(ROOT, "src", "parsers.js"),
       path.join(ROOT, "src", "osv.js"),
       path.join(ROOT, "src", "sbom.js"),
@@ -702,8 +748,8 @@ describe("Hygiene & Deterministic VSIX OPC Archive Integrity", () => {
   });
 
   test("packaged .vsix archive is valid deterministic OPC zip with intact 0-import Wasm64 kernel", () => {
-    const vsixPath = path.join(ROOT, "neuramance-sbom-guard-1.0.0.vsix");
-    assert.ok(fs.existsSync(vsixPath), "Expected neuramance-sbom-guard-1.0.0.vsix to exist");
+    const vsixPath = path.join(ROOT, "neuramance-sbom-guard-1.1.0.vsix");
+    assert.ok(fs.existsSync(vsixPath), "Expected neuramance-sbom-guard-1.1.0.vsix to exist");
 
     const inspectScript = `
 import hashlib, json, sys, xml.etree.ElementTree as ET, zipfile
@@ -715,6 +761,7 @@ with zipfile.ZipFile(p, "r") as zf:
     manifest = ET.fromstring(zf.read("extension.vsixmanifest"))
     pkg = json.loads(zf.read("extension/package.json"))
     wasm_sha = hashlib.sha256(zf.read("extension/wasm/sbom_policy_kernel.wasm")).hexdigest()
+    ent_sha = hashlib.sha256(zf.read("extension/wasm/entitlement_kernel.wasm")).hexdigest()
     png = zf.read("extension/icon.png")
     assert png.startswith(b"\\x89PNG\\r\\n\\x1a\\n")
     print(json.dumps({
@@ -724,20 +771,25 @@ with zipfile.ZipFile(p, "r") as zf:
         "pkg_version": pkg["version"],
         "deps": pkg.get("dependencies"),
         "wasm_sha256": wasm_sha,
+        "entitlement_sha256": ent_sha,
         "manifest_tag": manifest.tag
     }))
 `;
     const meta = JSON.parse(execFileSync("python3", ["-c", inspectScript, vsixPath], { encoding: "utf8" }));
     assert.equal(meta.pkg_name, "neuramance-sbom-guard");
     assert.equal(meta.pkg_publisher, "neuramance");
-    assert.equal(meta.pkg_version, "1.0.0");
+    assert.equal(meta.pkg_version, "1.1.0");
     assert.equal(meta.deps, null);
     assert.equal(meta.wasm_sha256, EXPECTED_KERNEL_SHA256);
+    assert.equal(meta.entitlement_sha256, ENTITLEMENT_KERNEL_SHA256);
     assert.ok(meta.names.includes("[Content_Types].xml"));
     assert.ok(meta.names.includes("extension.vsixmanifest"));
     assert.ok(meta.names.includes("extension/package.json"));
     assert.ok(meta.names.includes("extension/src/extension.js"));
+    assert.ok(meta.names.includes("extension/src/entitlement.js"));
+    assert.ok(meta.names.includes("extension/src/pro_reports.js"));
     assert.ok(meta.names.includes("extension/wasm/sbom_policy_kernel.wasm"));
+    assert.ok(meta.names.includes("extension/wasm/entitlement_kernel.wasm"));
 
     const tmpExtract = fs.mkdtempSync(path.join(os.tmpdir(), "sbom-vsix-"));
     try {

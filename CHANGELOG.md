@@ -1,9 +1,12 @@
 # Changelog
 
-## 1.0.0 (2026-12-28)
+## 1.1.0 - 2026-12-30
 
-- Initial release of Neuramance SBOM Guard for VS Code, Cursor, Windsurf, and OpenVSX.
-- Bundled `%default total` `idris-llvm` freestanding `0`-import Wasm64 formal proof kernel (`wasm/sbom_policy_kernel.wasm`, SHA-256 `c7f0a6665855ab55b49ce352e9d14fda717c99aba5d9603361bba15067d2bc40`).
-- Added line-accurate local parsers and live inline diagnostics for `package-lock.json`, `package.json`, `Cargo.lock`, `requirements.txt`, and `go.mod` with zero account login and zero npm runtime dependencies.
-- Added bounded-timeout, TTL-cached OSV.dev batch CVE lookup with full `offlineMode` support.
-- Added deterministic CycloneDX 1.5 SBOM + canonical SHA-256 receipt exporter and live status bar verdict indicator.
+- Recompiled bundled `sbom_policy_kernel.wasm` on `idris-llvm 0f9835ed` (`0` imports, `1` `idris2ts` section, `0` memory growth).
+- Bundled `entitlement_kernel.wasm` (`0`-import `%default total` Idris 2 Wasm64) for offline Pro/Team license verification and Stripe `cs_live_...` session auto-claim.
+- Added Pro command `neuramanceSbom.exportProAuditSuite` generating SARIF 2.1.0 (`sbom-audit.sarif.json`), signed Markdown audit report (`sbom-audit-report.md`), and GitHub Actions CI gate workflow (`.github/workflows/neuramance-sbom-gate.yml`).
+- Added `neuramanceSbom.activateLicense` and upgraded checkout selector wired to live Stripe/Whop URLs (`https://verify.neuramance.com/go/pass`, `/go/all-access`, `/go/pro`, `/go/team`).
+
+## 1.0.0 - 2026-12-28
+
+- Initial OpenVSX release with local OSV.dev CVE scanning, SPDX policy enforcement, CycloneDX 1.5 export, and `sbom_policy_kernel.wasm`.

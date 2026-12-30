@@ -1,18 +1,18 @@
 {
   "name": "neuramance-sbom-guard",
   "displayName": "Neuramance SBOM Guard — Local CVE, SPDX & CycloneDX 1.5 (Zero Login)",
-  "description": "Zero-login, zero-dependency local CVE (OSV.dev), SPDX license, and CycloneDX 1.5 SBOM guard for package-lock.json, package.json, Cargo.lock, requirements.txt, and go.mod, powered by a bundled 0-import Wasm64 Idris 2 formal proof kernel.",
-  "version": "1.0.0",
+  "description": "Zero-login, zero-dependency local CVE (OSV.dev), SPDX license, and CycloneDX 1.5 SBOM guard for package-lock.json, package.json, Cargo.lock, requirements.txt, and go.mod, powered by a bundled 0-import Wasm64 Idris 2 formal proof kernel with Pro SARIF 2.1.0, signed audit reports, and GitHub Actions CI gate generation.",
+  "version": "1.1.0",
   "publisher": "neuramance",
   "license": "MIT",
   "icon": "icon.png",
   "homepage": "https://verify.neuramance.com/#pricing",
   "repository": {
     "type": "git",
-    "url": "https://github.com/NeuramanceHQ/sbom-cve-policy-action"
+    "url": "https://github.com/NeuramanceHQ/vscode-sbom-guard"
   },
   "bugs": {
-    "url": "https://github.com/NeuramanceHQ/sbom-cve-policy-action/issues"
+    "url": "https://github.com/NeuramanceHQ/vscode-sbom-guard/issues"
   },
   "engines": {
     "vscode": "^1.96.0"
@@ -27,6 +27,8 @@
     "cve",
     "osv",
     "spdx",
+    "sarif",
+    "code-scanning",
     "license",
     "security",
     "vulnerability",
@@ -44,6 +46,8 @@
     "onCommand:neuramanceSbom.scanActiveFile",
     "onCommand:neuramanceSbom.scanWorkspace",
     "onCommand:neuramanceSbom.exportSbom",
+    "onCommand:neuramanceSbom.exportProAuditSuite",
+    "onCommand:neuramanceSbom.activateLicense",
     "onCommand:neuramanceSbom.openUpgrade"
   ],
   "main": "./src/extension.js",
@@ -60,6 +64,14 @@
       {
         "command": "neuramanceSbom.exportSbom",
         "title": "Neuramance SBOM: Export CycloneDX 1.5 SBOM & SHA-256 Receipt"
+      },
+      {
+        "command": "neuramanceSbom.exportProAuditSuite",
+        "title": "Neuramance SBOM Pro: Export SARIF 2.1.0, Signed Audit Report & CI Gate"
+      },
+      {
+        "command": "neuramanceSbom.activateLicense",
+        "title": "Neuramance SBOM: Activate Pro License (Offline Wasm64)"
       },
       {
         "command": "neuramanceSbom.openUpgrade",
@@ -121,6 +133,11 @@
           "minimum": 1000,
           "maximum": 60000,
           "description": "HTTP timeout in milliseconds for OSV.dev batch and vulnerability lookups."
+        },
+        "neuramanceSbom.licenseKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Neuramance Pro / All-Access license key (or use the Activate Pro License command for VS Code SecretStorage)."
         },
         "neuramanceSbom.upgradeUrl": {
           "type": "string",

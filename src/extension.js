@@ -14,11 +14,25 @@ const {
   matchDeniedLicenses
 } = require("./sbom");
 const { loadSbomPolicyKernel } = require("./wasm_kernel");
+const {
+  CHECKOUT_URLS,
+  evaluateProAccess,
+  readStoredLicenseKey,
+  promptActivateLicense,
+  promptUpgradeOrActivate
+} = require("./entitlement");
+const {
+  buildSbomSarif,
+  buildSignedMarkdownAudit,
+  buildCiGateWorkflow
+} = require("./pro_reports");
 
 const COMMAND_IDS = Object.freeze({
   scanActiveFile: "neuramanceSbom.scanActiveFile",
   scanWorkspace: "neuramanceSbom.scanWorkspace",
   exportSbom: "neuramanceSbom.exportSbom",
+  exportProAuditSuite: "neuramanceSbom.exportProAuditSuite",
+  activateLicense: "neuramanceSbom.activateLicense",
   openUpgrade: "neuramanceSbom.openUpgrade"
 });
 
@@ -50,6 +64,7 @@ function readConfig(vscodeApi) {
     maxDeniedLicenses: clampNonNegInt(cfg.get("maxDeniedLicenses", 0), 0),
     maxUnpinned: clampNonNegInt(cfg.get("maxUnpinned", 1000), 1000),
     timeoutMs: clampRangeInt(cfg.get("timeoutMs", 10000), 1000, 60000, 10000),
+    licenseKey: String(cfg.get("licenseKey", "") || "").trim(),
     upgradeUrl: resolveSafeUpgradeUrl(cfg.get("upgradeUrl", DEFAULT_UPGRADE_URL))
   };
 }
@@ -79,7 +94,7 @@ function buildVscodeDiagnostic(vscodeApi, entry) {
   return diag;
 }
 
-function createExtensionController(vscodeApi, deps = {}) {
+function createExtensionController(vscodeApi, deps = {}, context) {
   const kernel = deps.kernel || loadSbomPolicyKernel();
   const osvClient = deps.osvClient || createOsvClient();
   const outputChannel = vscodeApi.window.createOutputChannel("Neuramance SBOM Guard");
@@ -94,14 +109,33 @@ function createExtensionController(vscodeApi, deps = {}) {
   statusBar.show();
 
   let lastReport = null;
+  let proActive = false;
+
+  async function resolveCurrentLicense() {
+    const cfg = readConfig(vscodeApi);
+    const rawKey = await readStoredLicenseKey(context, cfg.licenseKey);
+    const status = evaluateProAccess(rawKey, {
+      serviceCode: 1,
+      kernel: deps.entitlementKernel,
+      wasmPath: deps.entitlementWasmPath
+    });
+    proActive = status.active;
+    if (lastReport) {
+      updateStatusBar(lastReport);
+    } else if (proActive) {
+      statusBar.text = "$(verified) SBOM Guard PRO";
+    }
+    return { rawKey, status, cfg };
+  }
 
   function updateStatusBar(report) {
+    const badge = proActive ? " PRO" : "";
     if (report.policy.passed) {
-      statusBar.text = `$(shield) SBOM PASS ${report.policy.grade} (${report.policy.score})`;
+      statusBar.text = `$(shield) SBOM${badge} PASS ${report.policy.grade} (${report.policy.score})`;
     } else {
-      statusBar.text = `$(warning) SBOM FAIL ${report.policy.grade} (${report.policy.score}) · ${report.counts.criticalCves}C/${report.counts.highCves}H · ${report.counts.deniedLicenses} SPDX`;
+      statusBar.text = `$(warning) SBOM${badge} FAIL ${report.policy.grade} (${report.policy.score}) · ${report.counts.criticalCves}C/${report.counts.highCves}H · ${report.counts.deniedLicenses} SPDX`;
     }
-    statusBar.tooltip = `Neuramance SBOM Guard: ${report.counts.totalDeps} deps, ${report.counts.totalCves} CVEs, ${report.counts.deniedLicenses} denied SPDX, Wasm64 receipt ${report.receipt_sha256.slice(0, 12)}`;
+    statusBar.tooltip = `Neuramance SBOM Guard${badge}: ${report.counts.totalDeps} deps, ${report.counts.totalCves} CVEs, ${report.counts.deniedLicenses} denied SPDX, Wasm64 receipt ${report.receipt_sha256.slice(0, 12)}`;
   }
 
   function applyDiagnostics(report, clearedFiles) {
@@ -334,10 +368,87 @@ function createExtensionController(vscodeApi, deps = {}) {
     return { sbomPath, receiptPath, sbom, receipt: receiptPayload };
   }
 
-  async function openUpgrade() {
+  async function exportProAuditSuite(opts = {}) {
+    const { status, cfg } = await resolveCurrentLicense();
+    if (!status.active) {
+      await openUpgrade("Pro SARIF 2.1.0 + Signed Audit Report + GitHub Actions CI Gate Generator");
+      return { gated: true, entitlement: status };
+    }
+    const folder = vscodeApi.workspace.workspaceFolders?.[0];
+    if (!folder || !folder.uri?.fsPath) {
+      await vscodeApi.window.showInformationMessage("Open a workspace folder before exporting the Pro SBOM Audit Suite.");
+      return null;
+    }
+    const report = opts.forceRescan || !lastReport ? await scanWorkspace({ silent: true, timestampUtc: opts.timestampUtc }) : lastReport;
+    if (!report) {
+      return null;
+    }
+    const rootDir = folder.uri.fsPath;
+    const sarif = buildSbomSarif(report, status);
+    const { markdown, signedDigest } = buildSignedMarkdownAudit(report, status);
+    const ciWorkflow = buildCiGateWorkflow(cfg);
+    const sarifPath = path.join(rootDir, "sbom-audit.sarif.json");
+    const reportPath = path.join(rootDir, "sbom-audit-report.md");
+    const workflowDir = path.join(rootDir, ".github", "workflows");
+    const workflowPath = path.join(workflowDir, "neuramance-sbom-gate.yml");
+    fs.mkdirSync(workflowDir, { recursive: true });
+    fs.writeFileSync(sarifPath, JSON.stringify(sarif, null, 2) + "\n", "utf8");
+    fs.writeFileSync(reportPath, markdown, "utf8");
+    fs.writeFileSync(workflowPath, ciWorkflow, "utf8");
+    outputChannel.appendLine(`Exported Pro SARIF 2.1.0: ${sarifPath}`);
+    outputChannel.appendLine(`Exported Signed Audit Report: ${reportPath} (digest ${signedDigest})`);
+    outputChannel.appendLine(`Generated CI Gate Workflow: ${workflowPath}`);
+    outputChannel.show(true);
+    await vscodeApi.window.showInformationMessage(
+      `Neuramance SBOM Pro exported SARIF 2.1.0, signed Markdown report (${signedDigest.slice(0, 12)}), and GitHub Actions CI gate.`
+    );
+    return { sarifPath, reportPath, workflowPath, sarif, signedDigest, entitlement: status };
+  }
+
+  async function activateLicense() {
     const cfg = readConfig(vscodeApi);
-    await vscodeApi.env.openExternal(vscodeApi.Uri.parse(cfg.upgradeUrl));
-    return cfg.upgradeUrl;
+    const status = await promptActivateLicense(vscodeApi, context, {
+      serviceCode: 1,
+      kernel: deps.entitlementKernel,
+      wasmPath: deps.entitlementWasmPath,
+      timeoutMs: cfg.timeoutMs,
+      fetchFn: deps.fetchFn,
+      claimBaseUrl: deps.claimBaseUrl
+    });
+    if (status) {
+      proActive = status.active;
+      if (lastReport) {
+        updateStatusBar(lastReport);
+      } else if (proActive) {
+        statusBar.text = "$(verified) SBOM Guard PRO";
+      }
+    }
+    return status;
+  }
+
+  async function openUpgrade(featureLabel) {
+    const cfg = readConfig(vscodeApi);
+    if (typeof vscodeApi.window.showQuickPick !== "function") {
+      await vscodeApi.env.openExternal(vscodeApi.Uri.parse(cfg.upgradeUrl));
+      return cfg.upgradeUrl;
+    }
+    const res = await promptUpgradeOrActivate(vscodeApi, context, {
+      serviceCode: 1,
+      featureLabel,
+      upgradeUrl: cfg.upgradeUrl || CHECKOUT_URLS.allAccessStripe,
+      kernel: deps.entitlementKernel,
+      wasmPath: deps.entitlementWasmPath,
+      timeoutMs: cfg.timeoutMs,
+      fetchFn: deps.fetchFn,
+      claimBaseUrl: deps.claimBaseUrl,
+      onActivated: (_key, status) => {
+        proActive = status.active;
+        if (lastReport) {
+          updateStatusBar(lastReport);
+        }
+      }
+    });
+    return res && res.openedUrl ? res.openedUrl : res;
   }
 
   async function presentInteractiveSummary(report, upgradeUrl) {
@@ -349,10 +460,13 @@ function createExtensionController(vscodeApi, deps = {}) {
     }
     const action = await vscodeApi.window.showWarningMessage(
       `SBOM Guard FAIL (${report.policy.score}/100, ${report.policy.reason}) — ${report.counts.criticalCves} Critical, ${report.counts.highCves} High, ${report.counts.deniedLicenses} Denied SPDX.`,
-      "Compliance Pass ($19)"
+      "Compliance Pass ($19)",
+      "Activate Pro License"
     );
     if (action === "Compliance Pass ($19)") {
       await vscodeApi.env.openExternal(vscodeApi.Uri.parse(upgradeUrl));
+    } else if (action === "Activate Pro License") {
+      await activateLicense();
     }
   }
 
@@ -367,20 +481,25 @@ function createExtensionController(vscodeApi, deps = {}) {
     scanActiveFile,
     scanWorkspace,
     exportSbom,
+    exportProAuditSuite,
+    activateLicense,
     openUpgrade,
+    resolveCurrentLicense,
     getLastReport: () => lastReport,
     dispose
   };
 }
 
 function activateWithApi(context, vscodeApi, deps = {}) {
-  const controller = createExtensionController(vscodeApi, deps);
+  const controller = createExtensionController(vscodeApi, deps, context);
   const subscriptions = [
     controller,
     vscodeApi.commands.registerCommand(COMMAND_IDS.scanActiveFile, () => controller.scanActiveFile()),
     vscodeApi.commands.registerCommand(COMMAND_IDS.scanWorkspace, () => controller.scanWorkspace()),
     vscodeApi.commands.registerCommand(COMMAND_IDS.exportSbom, () => controller.exportSbom()),
-    vscodeApi.commands.registerCommand(COMMAND_IDS.openUpgrade, () => controller.openUpgrade())
+    vscodeApi.commands.registerCommand(COMMAND_IDS.exportProAuditSuite, (opts) => controller.exportProAuditSuite(opts)),
+    vscodeApi.commands.registerCommand(COMMAND_IDS.activateLicense, () => controller.activateLicense()),
+    vscodeApi.commands.registerCommand(COMMAND_IDS.openUpgrade, (label) => controller.openUpgrade(label))
   ];
 
   if (typeof vscodeApi.workspace.onDidSaveTextDocument === "function") {
@@ -405,6 +524,7 @@ function activateWithApi(context, vscodeApi, deps = {}) {
   }
 
   context.subscriptions.push(...subscriptions);
+  void controller.resolveCurrentLicense();
   return controller;
 }
 

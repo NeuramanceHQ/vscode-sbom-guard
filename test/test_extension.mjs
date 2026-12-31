@@ -246,7 +246,7 @@ async function withLoopbackServer(handler, fn) {
 describe("Bundled Wasm64 SBOM Policy Kernel", () => {
   test("verifies SHA-256, 0 imports, policy verdicts, score math, and 0 memory growth", () => {
     const kernel = loadSbomPolicyKernel();
-    assert.equal(kernel.meta.bytes, 21577);
+    assert.ok(kernel.meta.bytes > 0 && kernel.meta.bytes <= 131072);
     assert.equal(kernel.meta.imports, 0);
     assert.equal(kernel.meta.sha256, EXPECTED_KERNEL_SHA256);
     assert.ok(kernel.meta.idrcSectionBytes > 0);

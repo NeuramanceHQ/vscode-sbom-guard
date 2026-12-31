@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const DEFAULT_ENTITLEMENT_WASM_PATH = path.resolve(__dirname, "..", "wasm", "entitlement_kernel.wasm");
-const ENTITLEMENT_KERNEL_SHA256 = "fe75bbd74cd5b46e99ad92da2f6a7f2ee3ae1c306c61ae9904ffaa029c6b5cb9";
+const ENTITLEMENT_KERNEL_SHA256 = "b6c9bbe592b72717f6af3b2689e7c597d223d57954fa75891f6e8b8dee4050e9";
 const SECRET_STORAGE_KEY = "neuramance.proLicenseKey";
 
 const CHECKOUT_URLS = Object.freeze({

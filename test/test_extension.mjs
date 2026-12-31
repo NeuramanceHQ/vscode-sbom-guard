@@ -748,8 +748,9 @@ describe("Hygiene & Deterministic VSIX OPC Archive Integrity", () => {
   });
 
   test("packaged .vsix archive is valid deterministic OPC zip with intact 0-import Wasm64 kernel", () => {
-    const vsixPath = path.join(ROOT, "neuramance-sbom-guard-1.1.0.vsix");
-    assert.ok(fs.existsSync(vsixPath), "Expected neuramance-sbom-guard-1.1.0.vsix to exist");
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+    const vsixPath = path.join(ROOT, `neuramance-sbom-guard-${pkg.version}.vsix`);
+    assert.ok(fs.existsSync(vsixPath), `Expected neuramance-sbom-guard-${pkg.version}.vsix to exist`);
 
     const inspectScript = `
 import hashlib, json, sys, xml.etree.ElementTree as ET, zipfile
@@ -778,7 +779,7 @@ with zipfile.ZipFile(p, "r") as zf:
     const meta = JSON.parse(execFileSync("python3", ["-c", inspectScript, vsixPath], { encoding: "utf8" }));
     assert.equal(meta.pkg_name, "neuramance-sbom-guard");
     assert.equal(meta.pkg_publisher, "neuramance");
-    assert.equal(meta.pkg_version, "1.1.0");
+    assert.equal(meta.pkg_version, pkg.version);
     assert.equal(meta.deps, null);
     assert.equal(meta.wasm_sha256, EXPECTED_KERNEL_SHA256);
     assert.equal(meta.entitlement_sha256, ENTITLEMENT_KERNEL_SHA256);

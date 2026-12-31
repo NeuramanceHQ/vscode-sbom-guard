@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const DEFAULT_WASM_PATH = path.resolve(__dirname, "..", "wasm", "sbom_policy_kernel.wasm");
-const EXPECTED_KERNEL_SHA256 = "13741398077516ef4f7bcce5b3f5b313104a39b47d0ee92ec236170cfa316406";
+const EXPECTED_KERNEL_SHA256 = "074e404dd0c91bf4dc7244a470e0cb99830c22874bf1f3c05deaec89e79f6a2c";
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 function assertU32(value, label) {

@@ -2,7 +2,7 @@
   "name": "neuramance-sbom-guard",
   "displayName": "Neuramance SBOM Guard — Local CVE, SPDX & CycloneDX 1.5 (Zero Login)",
   "description": "Zero-login, zero-dependency local CVE (OSV.dev), SPDX license, and CycloneDX 1.5 SBOM guard for package-lock.json, package.json, Cargo.lock, requirements.txt, and go.mod, powered by a bundled 0-import Wasm64 Idris 2 formal proof kernel with Pro SARIF 2.1.0, signed audit reports, and GitHub Actions CI gate generation.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "publisher": "neuramance",
   "license": "MIT",
   "icon": "icon.png",
